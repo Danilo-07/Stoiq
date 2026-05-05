@@ -1,5 +1,5 @@
 import asyncio
-from typing import Any, Optional
+from typing import Any, Dict, Optional
 
 from aio_pika import connect_robust
 from aio_pika.abc import AbstractRobustChannel, AbstractRobustConnection
@@ -47,12 +47,36 @@ class StoiqProducer:
 
             self._declared_queues.clear()
 
-    async def enqueue(self, message: Message, *, declare_queue: bool | None = None) -> None:
+    async def send(
+        self,
+        queue_name: str,
+        actor_name: str,
+        payload: dict,
+        *,
+        declare_queue: bool | None = None,
+        queue_arguments: Dict[str, Any] | None = None
+    ) -> None:
+        message = Message(
+            queue_name=queue_name,
+            actor_name=actor_name,
+            args=(payload,),
+            kwargs={},
+            metadata={"source": "api"},
+        )
+        await self.enqueue(message, declare_queue=declare_queue, queue_arguments=queue_arguments)
+
+    async def enqueue(
+        self,
+        message: Message,
+        *,
+        declare_queue: bool | None = None,
+        queue_arguments: Dict[str, Any] | None = None
+    ) -> None:
         await self._connect_once()
 
         should_declare_queue = self.declare_queues if declare_queue is None else declare_queue
         if should_declare_queue:
-            await self._declare_queue(message.queue_name)
+            await self._declare_queue(message.queue_name, queue_arguments)
 
         channel = await self.channel.get_underlay_channel()
         await channel.basic_publish(
@@ -82,11 +106,11 @@ class StoiqProducer:
             self._connection = await connect_robust(self._connection_url)
             self._channel = await self._connection.channel()
 
-    async def _declare_queue(self, queue_name: str) -> None:
+    async def _declare_queue(self, queue_name: str, queue_arguments: Dict[str, Any] | None = None) -> None:
         if queue_name in self._declared_queues:
             return
 
-        await self.channel.declare_queue(queue_name, durable=True)
+        await self.channel.declare_queue(queue_name, durable=True, arguments=queue_arguments)
         self._declared_queues.add(queue_name)
 
     @staticmethod

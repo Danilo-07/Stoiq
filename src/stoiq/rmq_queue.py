@@ -1,6 +1,7 @@
 import asyncio
 import json
-from typing import Optional
+from copy import deepcopy
+from typing import Any, Dict
 
 from aio_pika.abc import AbstractIncomingMessage, AbstractRobustChannel, AbstractRobustQueue
 from pamqp.commands import Basic
@@ -14,21 +15,25 @@ class Queue:
     RETRY_QUEUE_SUFFIX = "retry"
     DEFERRED_QUEUE_SUFFIX = "deferred"
 
-    def __init__(self, name: str) -> None:
+    def __init__(self, name: str, arguments: Dict[str, Any] | None = None) -> None:
         self.name = name
-        self._actors: dict[str, Actor] = {}
-        self._channel: Optional[AbstractRobustChannel] = None
-        self._main_queue: Optional[AbstractRobustQueue] = None
-        self._deferred_queue: Optional[AbstractRobustQueue] = None
-        self._retry_queues: dict[str, AbstractRobustQueue] = {}
+        self.arguments: Dict[str, Any] | None = deepcopy(arguments) if arguments else None
+        self._actors: Dict[str, Actor] = {}
+        self._channel: AbstractRobustChannel | None = None
+        self._main_queue: AbstractRobustQueue | None = None
+        self._deferred_queue: AbstractRobustQueue | None = None
+        self._retry_queues: Dict[str, AbstractRobustQueue] = {}
         self._consumer_tag: str | None = None
         self._tasks: set[asyncio.Task[None]] = set()
-        self._requeue_on_cancelled = True
+        self._requeue_on_cancelled: bool = True
 
     def add_actor(self, actor: Actor) -> None:
         if actor.name in self._actors:
             raise ValueError(f"Actor '{actor.name}' was declared twice for queue '{self.name}'")
         self._actors[actor.name] = actor
+
+    def check_arguments(self, arguments: Dict[str, Any] | None):
+        return bool(self.arguments == arguments)
 
     async def declare(self, channel: AbstractRobustChannel | None) -> None:
         if channel is None:
@@ -36,7 +41,11 @@ class Queue:
 
         self._channel = channel
         if self._main_queue is None:
-            self._main_queue = await channel.declare_queue(self.name, durable=True)
+            self._main_queue = await channel.declare_queue(
+                self.name,
+                durable=True,
+                arguments=self.arguments
+            )
 
         for actor in self._actors.values():
             retry_queue_name = self.retry_queue_name(actor)

@@ -1,7 +1,5 @@
 from stoiq.message import Message
 from stoiq.producer import StoiqProducer
-from stoiq.worker import RabbitMQWorker
+from stoiq.worker import StoiqWorker
 
-StoiqWorker = RabbitMQWorker
-
-__all__ = ["Message", "RabbitMQWorker", "StoiqProducer", "StoiqWorker"]
+__all__ = ["Message", "StoiqProducer", "StoiqWorker"]

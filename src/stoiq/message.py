@@ -80,7 +80,7 @@ class Message:
         return payload
 
     def to_json(self) -> str:
-        return json.dumps(self.to_dict())
+        return json.dumps(self.to_dict(), separators=(",", ":"), default=str)
 
     def with_retry_failure(self, *, error_summary: str) -> "Message":
         return replace(self, retry=self.retry.next_attempt(error_summary=error_summary))

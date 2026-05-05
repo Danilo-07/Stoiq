@@ -1,7 +1,7 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 from signal import SIGINT, SIGTERM
-from typing import Any, Optional
+from typing import Any, Dict, Optional
 
 from aio_pika import connect_robust
 from aio_pika.abc import AbstractRobustChannel, AbstractRobustConnection
@@ -15,7 +15,7 @@ from stoiq.message import Message
 from stoiq.rmq_queue import Queue
 
 
-class RabbitMQWorker:
+class StoiqWorker:
     def __init__(
         self,
         queues: list[str] = None,
@@ -38,11 +38,12 @@ class RabbitMQWorker:
         queue_name: str,
         actor_name: str,
         *,
+        queue_arguments: Dict[str, Any] | None = None,
         max_retries: int | None = None,
         retry_delay_seconds: float | None = None,
     ) -> Callable[[Callable[[dict], Awaitable[None]]], Callable[[dict], Awaitable[None]]]:
         def decorator(function: Callable[[dict], Awaitable[None]]) -> Callable[[dict], Awaitable[None]]:
-            queue = self._get_queue(queue_name)
+            queue = self._get_queue(queue_name, queue_arguments)
             if queue is None:
                 return function
 
@@ -112,14 +113,18 @@ class RabbitMQWorker:
         for queue in self._queues.values():
             await queue.declare(self._channel)
 
-    def _get_queue(self, queue_name: str) -> Optional[Queue]:
+    def _get_queue(self, queue_name: str, queue_arguments: Dict[str, Any] | None = None) -> Optional[Queue]:
         if self._consumer_whitelist and queue_name not in self._consumer_whitelist:
             return None
 
         queue = self._queues.get(queue_name)
         if queue is None:
-            queue = Queue(queue_name)
+            queue = Queue(queue_name, queue_arguments)
             self._queues[queue_name] = queue
+        elif queue.check_arguments(queue_arguments) is False:
+            raise ValueError(
+                f"Invalid arguments '{queue_arguments}' declared for queue '{queue_name}'"
+                f" with arguments '{queue.arguments}'")
 
         return queue
 
