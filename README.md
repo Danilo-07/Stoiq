@@ -42,8 +42,6 @@ Para usar a lib em outro projeto via `requirements.txt`:
 stoiq @ git+https://github.com/seu-usuario/stoiq.git@v0.1.0
 ```
 
-Em produção, prefira fixar uma tag ou commit.
-
 ## Conceitos
 
 A API pública gira em torno de três objetos:
@@ -72,12 +70,10 @@ O consumo usa ack manual:
 - mensagem inválida: `reject(requeue=False)`
 - cancelamento durante shutdown: `reject(requeue=REQUEUE_ON_CANCELLED)`
 
-O Stoiq não usa `reject(requeue=True)` como estratégia principal de retry, porque isso causaria redelivery imediato sem backoff controlado.
 
 ## Mensagem
 
 Exemplo:
-
 ```python
 from stoiq import Message
 
@@ -85,21 +81,18 @@ message = Message(
     queue_name="orders",
     actor_name="sync_order",
     args=({"order_id": "123"},),
-    kwargs={},
-    metadata={"source": "api"},
+    kwargs={}
 )
 ```
 
 Campos principais:
-
 - `queue_name`: fila RabbitMQ de destino
 - `actor_name`: actor que deve processar a mensagem
 - `args`: argumentos posicionais passados ao handler
 - `kwargs`: argumentos nomeados passados ao handler
-- `metadata`: metadados livres para rastreamento
-- `retry.current_attempt`: tentativa atual registrada após falhas
-- `retry.last_error_at`: timestamp UTC do erro mais recente
-- `retry.last_error`: resumo do erro mais recente
+- `options.current_attempt`: tentativa atual registrada após falhas
+- `options.last_error_at`: timestamp UTC do erro mais recente
+- `options.last_error`: resumo do erro mais recente
 - `message_id`: id gerado automaticamente
 - `created_at`: timestamp UTC de criação
 
@@ -135,10 +128,10 @@ import asyncio
 from stoiq import StoiqWorker
 
 
-worker = StoiqWorker(prefetch_count=10)
+stoiq = StoiqWorker(prefetch_count=10)
 
 
-@worker.actor(
+@stoiq.actor(
     "orders",
     "sync_order",
     max_retries=5,
@@ -148,12 +141,8 @@ async def sync_order(payload: dict) -> None:
     print(payload)
 
 
-async def main() -> None:
-    await worker.run()
-
-
 if __name__ == "__main__":
-    asyncio.run(main())
+    asyncio.run(stoiq.run())
 ```
 
 `max_retries` e `retry_delay_seconds` podem ser definidos por actor. Se não forem informados, os valores vêm de `MAX_RETRIES` e `RETRY_DELAY_SECONDS`.
@@ -171,32 +160,26 @@ from stoiq import Message, StoiqProducer
 producer = StoiqProducer()
 
 
-async def main() -> None:
-    await producer.enqueue(
-        Message(
-            queue_name="orders",
-            actor_name="sync_order",
-            args=({"order_id": "123"},),
-            kwargs={},
-            metadata={"source": "api"},
-        )
+async def main(payload: dict) -> None:
+    await producer.send(
+        queue_name="orders",
+        actor_name="sync_order",
+        payload=payload,
     )
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    asyncio.run(main({"order_id": "123"}))
 ```
 
 Uso com context manager:
 
 ```python
 async with StoiqProducer() as producer:
-    await producer.enqueue(
-        Message(
-            queue_name="orders",
-            actor_name="sync_order",
-            args=({"order_id": "123"},),
-        )
+    await producer.send(
+        queue_name="orders",
+        actor_name="sync_order",
+        payload={"order_id": "123"},
     )
 ```
 
@@ -302,12 +285,8 @@ async def always_fail(payload: dict) -> None:
     raise RuntimeError(f"boom: {payload}")
 
 
-async def main() -> None:
-    await worker.run()
-
-
 if __name__ == "__main__":
-    asyncio.run(main())
+    asyncio.run(worker.run())
 ```
 
 Producer:
@@ -321,30 +300,27 @@ from stoiq import Message, StoiqProducer
 producer = StoiqProducer()
 
 
-async def main() -> None:
-    await producer.enqueue(
-        Message(
-            queue_name="orders",
-            actor_name="sync_order",
-            args=({"order_id": "123"},),
-        )
+async def main(payload: dict) -> None:
+    await producer.send(
+        queue_name="orders",
+        actor_name="sync_order",
+        payload=payload,
     )
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    asyncio.run(main({"order_id": "123"}))
 ```
 
 Com `max_retries=2` e `retry_delay_seconds=5`, o esperado é:
 
-1. a mensagem falha na fila `orders`
-2. ela vai para `orders.retry.sync_order`
-3. depois de aproximadamente 5 segundos, volta para `orders`
-4. depois da última falha, fica em `orders.deferred`
+1. a mensagem falha na fila `orders`.
+2. ela vai para `orders.retry.sync_order`.
+3. depois de aproximadamente 5 segundos, volta para `orders`.
+4. depois da última falha, fica em `orders.deferred`.
 
 ## Limitações Atuais
 
-- a política de retry atual usa delay fixo por actor
-- se uma fila de retry antiga foi criada com `x-message-ttl`, pode ser necessário recriá-la ao migrar para TTL por mensagem
-- mensagens inválidas que não puderem ser desserializadas são rejeitadas sem preservação em `deferred`
-- 
+- a política de retry atual usa delay fixo por actor.
+- se uma fila de retry antiga foi criada com `x-message-ttl`.
+- mensagens inválidas que não puderem ser desserializadas são rejeitadas sem preservação em `deferred`.

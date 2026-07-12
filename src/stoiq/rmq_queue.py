@@ -185,14 +185,14 @@ class Queue:
         )
         failed_message = message_body.with_retry_failure(error_summary=error_summary)
 
-        if failed_message.options["retries"] < actor.max_retries:
+        if failed_message.retries.attempts < actor.max_retries:
             retry_queue_name = self.retry_queue_name(actor)
             await self._publish_to_queue(retry_queue_name, failed_message, expiration_ms=actor.retry_delay_ms)
             logger.warning(
                 "Message scheduled for retry on queue %s via %s (attempt %s/%s)",
                 self.name,
                 retry_queue_name,
-                failed_message.options["retries"],
+                failed_message.retries.attempts,
                 actor.max_retries,
             )
         else:
@@ -200,7 +200,7 @@ class Queue:
             logger.error(
                 "Message moved to deferred queue %s after attempt %s/%s",
                 self.deferred_queue_name,
-                failed_message.options["retries"],
+                failed_message.retries.attempts,
                 actor.max_retries,
             )
 
