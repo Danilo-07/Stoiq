@@ -50,7 +50,7 @@ class Message:
     actor_name: str
     args: tuple[Any, ...]
     kwargs: dict
-    retries: RetryMetadata
+    retries: RetryMetadata = field(default_factory=RetryMetadata)
     message_id: str = field(default_factory=create_unique_id)
     message_timestamp: int = field(default_factory=get_utc_now_timestamp)
 

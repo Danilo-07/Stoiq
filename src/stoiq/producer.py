@@ -61,7 +61,6 @@ class StoiqProducer:
             actor_name=actor_name,
             args=(payload,),
             kwargs={},
-            metadata={"source": "api"},
         )
         await self.enqueue(message, declare_queue=declare_queue, queue_arguments=queue_arguments)
 
