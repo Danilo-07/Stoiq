@@ -65,7 +65,7 @@ class Message:
             actor_name=payload["actor_name"],
             args=tuple(payload.get("args", ())),
             kwargs=dict(payload.get("kwargs", {})),
-            options=RetryMetadata.validate(payload.get("retry")),
+            options=RetryMetadata.validate(payload.get("options")),
             message_id=payload.get("message_id", create_unique_id()),
             message_timestamp=payload.get("message_timestamp") or get_utc_now_timestamp(),
         )
