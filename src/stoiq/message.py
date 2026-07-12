@@ -1,51 +1,50 @@
 import json
 from dataclasses import asdict, dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
-
-from stoiq.core.utils import create_unique_id, get_utc_now
-
-
-def _serialize_datetime(value: datetime | None) -> str | None:
-    if value is None:
-        return None
-    return value.isoformat()
+from uuid import uuid4
 
 
-def _deserialize_datetime(value: str | None) -> datetime | None:
-    if value is None:
-        return None
-    return datetime.fromisoformat(value)
+def get_utc_now_timestamp() -> int:
+    return int(datetime.now(timezone.utc).timestamp() * 1000)
+
+
+def create_unique_id() -> str:
+    return str(uuid4())
 
 
 @dataclass(slots=True)
 class RetryMetadata:
-    current_attempt: int = 0
-    last_error_at: datetime | None = None
-    last_error: str | None = None
+    retries: int = 0
+    requeue_timestamp: int | None = None
+    traceback: str | None = None
+
+    @classmethod
+    def validate(cls, payload: dict[str, Any] | None) -> dict[str, Any]:
+        return cls.from_dict(payload).to_dict()
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any] | None) -> "RetryMetadata":
         payload = payload or {}
         return cls(
-            current_attempt=int(payload.get("current_attempt", 0)),
-            last_error_at=_deserialize_datetime(payload.get("last_error_at")),
-            last_error=payload.get("last_error"),
+            retries=int(payload.get("retries", 0)),
+            requeue_timestamp=payload.get("requeue_timestamp"),
+            traceback=payload.get("traceback"),
         )
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "current_attempt": self.current_attempt,
-            "last_error_at": _serialize_datetime(self.last_error_at),
-            "last_error": self.last_error,
+            "retries": self.retries,
+            "requeue_timestamp": self.requeue_timestamp,
+            "traceback": self.traceback,
         }
 
     def next_attempt(self, *, error_summary: str) -> "RetryMetadata":
         return replace(
             self,
-            current_attempt=self.current_attempt + 1,
-            last_error_at=get_utc_now(),
-            last_error=error_summary,
+            retries=self.retries + 1,
+            requeue_timestamp=get_utc_now_timestamp(),
+            traceback=error_summary
         )
 
 
@@ -53,12 +52,11 @@ class RetryMetadata:
 class Message:
     queue_name: str
     actor_name: str
-    args: tuple[Any, ...] = ()
-    kwargs: dict[str, Any] = field(default_factory=dict)
-    metadata: dict[str, Any] = field(default_factory=dict)
-    retry: RetryMetadata = field(default_factory=RetryMetadata)
+    args: tuple[Any, ...]
+    kwargs: dict
+    options: dict[str, Any]
     message_id: str = field(default_factory=create_unique_id)
-    created_at: datetime = field(default_factory=get_utc_now)
+    message_timestamp: int = field(default_factory=get_utc_now_timestamp)
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> "Message":
@@ -67,20 +65,17 @@ class Message:
             actor_name=payload["actor_name"],
             args=tuple(payload.get("args", ())),
             kwargs=dict(payload.get("kwargs", {})),
-            metadata=dict(payload.get("metadata", {})),
-            retry=RetryMetadata.from_dict(payload.get("retry")),
+            options=RetryMetadata.validate(payload.get("retry")),
             message_id=payload.get("message_id", create_unique_id()),
-            created_at=_deserialize_datetime(payload.get("created_at")) or get_utc_now(),
+            message_timestamp=payload.get("message_timestamp") or get_utc_now_timestamp(),
         )
 
     def to_dict(self) -> dict[str, Any]:
-        payload = asdict(self)
-        payload["retry"] = self.retry.to_dict()
-        payload["created_at"] = _serialize_datetime(self.created_at)
-        return payload
+        return asdict(self)
 
     def to_json(self) -> str:
         return json.dumps(self.to_dict(), separators=(",", ":"), default=str)
 
     def with_retry_failure(self, *, error_summary: str) -> "Message":
-        return replace(self, retry=self.retry.next_attempt(error_summary=error_summary))
+        options = RetryMetadata.from_dict(self.options).next_attempt(error_summary=error_summary)
+        return replace(self, options=options.to_dict())

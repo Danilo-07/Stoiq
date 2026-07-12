@@ -2,13 +2,18 @@
 
 Stoiq é uma biblioteca assíncrona para publicar e consumir tarefas no RabbitMQ usando `aio-pika`.
 
-O nome é uma contraposição ao Dramatiq. Enquanto o Dramatiq organiza o processamento em processos e threads, o Stoiq foi pensado para projetos que preferem um worker `asyncio`, especialmente quando a carga é dominada por I/O. Em serviços que já rodam workers com um processo e uma thread por pod no Kubernetes, e escalam aumentando a quantidade de pods, o Stoiq preserva esse modelo operacional e adiciona concorrência assíncrona real dentro de cada pod.
+O nome é uma contraposição ao Dramatiq. 
+Enquanto o Dramatiq organiza o processamento em processos e threads, o Stoiq foi pensado para projetos que preferem um worker `asyncio`, especialmente quando a carga é dominada por I/O. 
+Em serviços que já rodam workers com um processo e uma thread por pod no Kubernetes, e escalam aumentando a quantidade de pods, o Stoiq preserva esse modelo operacional e adiciona concorrência assíncrona real dentro de cada pod.
 
-O objetivo é otimizar processamentos com I/O pesado e reduzir duplicação entre camadas síncronas e assíncronas. Em projetos FastAPI, por exemplo, é comum já existir uma camada com `AsyncMongoClient` no caminho HTTP. Com um worker síncrono, muitas vezes surge uma segunda camada usando `MongoClient`. Com Stoiq, a mesma camada async pode atender HTTP e processamento em background.
+O objetivo é otimizar processamentos com I/O pesado e reduzir duplicação entre camadas síncronas e assíncronas.
 
-Outro ponto central é o retry. O Stoiq não segura mensagens em memória aguardando reentrega. Mensagens com falha são publicadas em filas Rabbit-native de retry, com TTL na própria mensagem e dead-letter routing de volta para a fila principal. Quando as tentativas acabam, a mensagem vai para uma fila `deferred`, onde permanece disponível para inspeção ou reprocessamento futuro.
+Outro ponto central é o retry. O Stoiq não segura mensagens em memória aguardando retry.
+Mensagens com falha são publicadas em filas Rabbit-native de retry, com TTL na própria mensagem e dead-letter routing de volta para a fila principal.
+Quando as tentativas acabam, a mensagem vai para uma fila `deferred`, onde permanece disponível para inspeção ou reprocessamento futuro.
 
-A compatibilidade com Dramatiq é um objetivo de evolução do projeto, principalmente para permitir migrações graduais. A versão atual foca em manter um modelo familiar de filas, actors e payloads, sem prometer compatibilidade completa com todos os recursos do Dramatiq.
+A compatibilidade com Dramatiq é limitada, sendo necessário , principalmente para permitir migrações graduais.
+A versão atual foca em manter um modelo familiar de filas, actors e payloads, sem prometer compatibilidade completa com todos os recursos do Dramatiq.
 
 ## Recursos
 
